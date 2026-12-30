@@ -1,86 +1,100 @@
-# End-to-End-House-Price-Prediction
+# End-to-End House Price Prediction
 
-# Objective
+Predicting house sale prices in Ames, Iowa, with a modular machine-learning
+pipeline and a local Flask web app. Training, preprocessing and prediction all
+use the same 14 input features (see `src/features.py`), so the web form and
+the saved model always agree.
 
-- To predict housing prices in Ames, Iowa using the "Ames Housing Price Dataset."
-- To develop a predictive model with high accuracy and deploy the model as an interactive web application using Flask.
+## Objective
 
+- Predict `SalePrice` for houses in Ames, Iowa from property features.
+- Compare regression models honestly: select the best model by cross-validation
+  on the training data, then measure the held-out test set once.
+- Serve predictions through a simple Flask form (local app, see Deployment).
 
-# Introduction
+## Dataset
 
-- The Ames Housing Price Dataset is a well-known dataset in the data science community, often used for regression tasks. This project aims to build a predictive model to estimate housing prices based on various features of the houses. After achieving satisfactory results, the model was deployed on the Flask platform to create an interactive web application.
+- Ames Housing dataset: 2,930 houses, 80+ columns in the raw file
+  (`notebook/data/ames_housing.csv`).
+- Target: `SalePrice` (regression).
+- Features used by the model and the web form (14): Overall Qual, Overall
+  Cond, Total Bsmt SF, 1st Flr SF, Gr Liv Area, Garage Area, MS Zoning,
+  Neighborhood, House Style, Heating QC, Central Air, Kitchen Qual,
+  Garage Type, Sale Condition. ID columns (Order, PID) are excluded.
+- Split: 80% train / 20% test, `random_state=42`.
 
-# Dataset Overview
+## Workflow
 
-- Rows: 2,930 houses
-- Columns: 80+ features
-- Target Variable: SalePrice
-- Task Type: Regression
-- Location: Ames, Iowa, USA
+1. Data ingestion (`src/components/data_ingestion.py`) loads the dataset and
+   saves train/test splits to `artifacts/`.
+2. Data transformation (`src/components/data_transformation.py`) builds a
+   `ColumnTransformer`: median imputation + scaling for numeric features,
+   most-frequent imputation + one-hot encoding for categorical features.
+   It is fitted on the training data only.
+3. Model training (`src/components/model_trainer.py`) tunes 8 regressors with
+   `GridSearchCV` (3-fold) and also scores Voting and Stacking ensembles with
+   the same cross-validation. The best model by CV R2 is saved to
+   `artifacts/model.pkl`, with a SHAP explainer in
+   `artifacts/shap_explainer.pkl`.
+4. Prediction (`src/pipeline/predict_pipeline.py`) loads the preprocessor and
+   model and predicts from the 14 form features.
+5. The Flask app (`app.py`) validates the form input and shows the predicted
+   price. Debug mode is off unless `FLASK_DEBUG=1` is set locally.
 
-# Common Features
-- House size
-- Number of rooms
-- Basement area
-- Garage size
-- Neighborhood
-- Year built
-- Lot area
-- Overall quality
+## Results
 
-# Typical End-to-End Workflow
-1. Load and understand data
-2. Perform EDA (Exploratory Data Analysis)
-3. Handle missing values
-4. Encode categorical variables
-5. Feature engineering
-6. Split train/test data
-7. Train regression models
-8. Evaluate using MAE/RMSE/R²
-9. Generate predictions
-10. SHAP Value Prediction
+Retrained and verified locally on 2026-12-30 with the 14-feature pipeline.
+Model selection by 3-fold CV R2 on the training set; test metrics measured
+once on the held-out 20% test set.
 
+| Model | CV R2 | Test R2 |
+|---|---|---|
+| Linear Regression | 0.833 | 0.857 |
+| Ridge Regression | 0.833 | 0.858 |
+| Lasso Regression | 0.833 | 0.857 |
+| Decision Tree | 0.813 | 0.782 |
+| Random Forest | 0.869 | 0.900 |
+| Support Vector Machine | 0.507 | 0.583 |
+| **XGBoost (selected)** | **0.885** | **0.918** |
+| LightGBM | 0.867 | 0.899 |
+| Voting Regressor | 0.882 | - |
+| Stacking Regressor | 0.881 | - |
 
-# Popular Models
-- Linear Regression
-- Decision Tree
-- Random Forest
-- Ridge Regression
-- Lasso Regression
-- XGBoost
-- Support Vector Machine
-- LightGBM
+Selected model: **XGBoost** - CV R2 0.885, test R2 0.918,
+test RMSE about $25,604, test MAE about $16,874.
 
-# Regressor
-- Stacking Regressor
-- Voting Regressor
+Example check: a 1,500 sq ft house (Overall Qual 7, NAmes, 1Story) predicted
+about $175,757 through the Flask form.
 
-# Common Challenges
-- Missing values
-- Categorical encoding
-- Model Overfitting
-- Outliers
-- Feature selection
-- Deployment Issues
+## Deployment
 
-# Conclusion
-- This project successfully built and deployed a predictive model for estimating housing prices in Ames, Iowa. The model provides accurate predictions and is accessible through a user-friendly Flask application. The insights gained from this project can be applied to similar real estate prediction tasks.
+This is a **local Flask application** - it is not deployed to a public URL.
+After training (see How to run below), start it with `python app.py` and open
+http://127.0.0.1:5000/predictdata. Note: the committed `artifacts/*.pkl`
+files must be regenerated by the training run so they match the 14-feature
+pipeline and your installed library versions.
 
-# Tools and Technologies
-- EDA and Machine Learning: Pandas, Numpy, Matplotlib, Seaborn, SKLearn, Flask, pickle, dill, xgboost, lightgbm, shap, dump.
-- Testing and Deployment: Fask.
+## Tools and Technologies
 
-# Setup
-- Set up a virtual environment using virtualenv or conda and add Python>=3.12.12 as your interpreter. If using conda then perform conda install pip for effective package management.
-- Add dependencies using pip install -r requirements.txt
-- Move into directory path which contains the file app.py. Run the app using flask run app.py
+- Python, Pandas, NumPy, scikit-learn, XGBoost, LightGBM, SHAP
+- Flask (web app), Matplotlib and Seaborn (notebook EDA)
+- Exact versions are pinned in `requirements.txt`.
 
-# Acknowledgments
-- This project was completed as part of an independent study on machine learning and model deployment. Special thanks to the data science community for providing the Ames Housing Price Dataset and to the developers of Flask for their robust and accessible platform.
+## Acknowledgments
 
-# References
-- Ames Housing Dataset: Ames Housing Dataset on Kaggle.
+Independent study project on machine learning and model deployment. Thanks to
+the data science community for the Ames Housing dataset and to the Flask
+developers for the web framework.
 
+## References
+
+- De Cock, D. (2011). Ames, Iowa: Alternative to the Boston Housing Data as an
+  End of Semester Regression Project. *Journal of Statistics Education*, 19(3).
+- Ames Housing dataset on Kaggle:
+  https://www.kaggle.com/datasets/prevek18/ames-housing-dataset
+- scikit-learn documentation: https://scikit-learn.org/stable/
+- XGBoost documentation: https://xgboost.readthedocs.io/
+- Flask documentation: https://flask.palletsprojects.com/
 
 ## How to run?
 
