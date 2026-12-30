@@ -5,6 +5,7 @@ import pandas as pd
 from src.exception import CustomException
 from src.logger import logging
 from src.utils import load_object
+from src.features import FEATURE_COLUMNS
 
 
 # ======================================================
@@ -25,6 +26,11 @@ class PredictPipeline:
 
             model = load_object(model_path)
             preprocessor = load_object(preprocessor_path)
+
+            missing = [c for c in FEATURE_COLUMNS if c not in features.columns]
+            if missing:
+                raise ValueError(f"Missing input features: {missing}")
+            features = features[FEATURE_COLUMNS]
 
             logging.info("Transforming input data...")
 
