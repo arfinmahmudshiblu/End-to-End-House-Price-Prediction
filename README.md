@@ -12,6 +12,8 @@ https://end-to-end-house-price-prediction-2ax9.onrender.com/predictdata)
 Note: this runs on Render's free tier, so the app sleeps after inactivity
 and the first load can take about 50 seconds.
 
+**Tech stack:** Python · scikit-learn · XGBoost · SHAP · Flask · Docker · Render
+
 ## Objective
 
 - Predict `SalePrice` for houses in Ames, Iowa from property features.
