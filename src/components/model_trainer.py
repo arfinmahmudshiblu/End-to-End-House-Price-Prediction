@@ -7,8 +7,8 @@ import pandas as pd
 
 from dataclasses import dataclass
 
-from sklearn.metrics import r2_score
-from sklearn.model_selection import GridSearchCV
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.model_selection import GridSearchCV, cross_val_score
 
 from sklearn.linear_model import (
     LinearRegression,
@@ -86,18 +86,19 @@ class ModelTrainer:
 
                 "Lasso Regression": Lasso(),
 
-                "Decision Tree": DecisionTreeRegressor(),
+                "Decision Tree": DecisionTreeRegressor(random_state=42),
 
-                "Random Forest": RandomForestRegressor(),
+                "Random Forest": RandomForestRegressor(random_state=42),
 
                 "Support Vector Machine": SVR(),
 
                 "XGBoost": XGBRegressor(
                     objective="reg:squarederror",
+                    random_state=42,
                     verbosity=0
                 ),
 
-                "LightGBM": LGBMRegressor()
+                "LightGBM": LGBMRegressor(random_state=42, verbose=-1)
             }
 
             # =========================
@@ -158,86 +159,79 @@ class ModelTrainer:
             logging.info(f"Model Report: {model_report}")
 
             # =========================
-            # =========================
-            # Best Model Selection
-            # =========================
-
-            best_model_name = max(
-                model_report,
-                key=lambda x: model_report[x]["test_r2_score"]
-            )
-
-            best_model_score = model_report[
-                best_model_name
-            ]["test_r2_score"]
-
-            best_model = models[best_model_name]
-
-            logging.info(
-                f"Best Model Found: {best_model_name}"
-            )
-
-            logging.info(
-                f"Best Model Test R2 Score: {best_model_score}"
-            )
-
-            # =========================
-            # Train Best Model
-            # =========================
-
-            best_model.fit(X_train, y_train)
-
-            # =========================
-            # Voting Regressor
+            # Ensemble candidates
             # =========================
 
             voting_regressor = VotingRegressor(
                 estimators=[
-                    ("rf", RandomForestRegressor()),
+                    ("rf", RandomForestRegressor(random_state=42)),
                     ("xgb", XGBRegressor(
                         objective="reg:squarederror",
+                        random_state=42,
                         verbosity=0
                     )),
-                    ("lgbm", LGBMRegressor())
+                    ("lgbm", LGBMRegressor(random_state=42, verbose=-1))
                 ]
             )
 
-            voting_regressor.fit(X_train, y_train)
-
-            # =========================
-            # Stacking Regressor
-            # =========================
-
             stacking_regressor = StackingRegressor(
                 estimators=[
-                    ("rf", RandomForestRegressor()),
+                    ("rf", RandomForestRegressor(random_state=42)),
                     ("xgb", XGBRegressor(
                         objective="reg:squarederror",
+                        random_state=42,
                         verbosity=0
                     )),
-                    ("lgbm", LGBMRegressor())
+                    ("lgbm", LGBMRegressor(random_state=42, verbose=-1))
                 ],
                 final_estimator=LinearRegression()
             )
 
-            stacking_regressor.fit(X_train, y_train)
+            # Score the ensembles with the same 3-fold CV used for the base
+            # models, so every candidate is compared on training data only.
+            for name, ensemble in [
+                ("Voting Regressor", voting_regressor),
+                ("Stacking Regressor", stacking_regressor),
+            ]:
+                cv_scores = cross_val_score(
+                    ensemble, X_train, y_train, cv=3, scoring="r2"
+                )
+                model_report[name] = {
+                    "cv_r2_score": float(cv_scores.mean()),
+                    "best_params": {},
+                }
+                models[name] = ensemble
+
+            logging.info(f"Full model report (CV): {model_report}")
 
             # =========================
-            # Evaluate Stacking Model
+            # Best Model Selection (by CV score, never by test score)
             # =========================
 
-            predicted = stacking_regressor.predict(
-                X_test
+            best_model_name = max(
+                model_report,
+                key=lambda x: model_report[x]["cv_r2_score"]
             )
+            best_cv_score = model_report[best_model_name]["cv_r2_score"]
+            best_model = models[best_model_name]
 
-            r2_square = r2_score(
-                y_test,
-                predicted
-            )
+            logging.info(f"Best Model Found: {best_model_name}")
+            logging.info(f"Best Model CV R2 Score: {best_cv_score}")
 
-            logging.info(
-                f"Stacking Regressor R2 Score: {r2_square}"
-            )
+            best_model.fit(X_train, y_train)
+
+            # =========================
+            # Honest test metrics (test set used once, after selection)
+            # =========================
+
+            predicted = best_model.predict(X_test)
+            test_r2 = r2_score(y_test, predicted)
+            test_rmse = float(mean_squared_error(y_test, predicted) ** 0.5)
+            test_mae = float(mean_absolute_error(y_test, predicted))
+
+            logging.info(f"Test R2 Score: {test_r2}")
+            logging.info(f"Test RMSE: {test_rmse}")
+            logging.info(f"Test MAE: {test_mae}")
 
             # =========================
             # Save Final Model
@@ -245,12 +239,10 @@ class ModelTrainer:
 
             save_object(
                 file_path=self.model_trainer_config.trained_model_file_path,
-                obj=stacking_regressor
+                obj=best_model
             )
 
-            logging.info(
-                "Final model saved successfully"
-            )
+            logging.info("Final model saved successfully")
 
             # =========================
             # SHAP Explainer
@@ -261,8 +253,8 @@ class ModelTrainer:
             )
 
             explainer = shap.Explainer(
-                stacking_regressor.predict,
-                X_train
+                best_model.predict,
+                X_train[:200]
             )
 
             save_object(
@@ -274,7 +266,14 @@ class ModelTrainer:
                 "SHAP explainer saved successfully"
             )
 
-            return r2_square
+            return {
+                "best_model": best_model_name,
+                "cv_r2": float(best_cv_score),
+                "test_r2": float(test_r2),
+                "test_rmse": test_rmse,
+                "test_mae": test_mae,
+                "model_report": model_report,
+            }
 
         except Exception as e:
 
