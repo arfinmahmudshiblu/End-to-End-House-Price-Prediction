@@ -13,6 +13,12 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from src.exception import CustomException
 from src.logger import logging
 from src.utils import save_object
+from src.features import (
+    CATEGORICAL_FEATURES,
+    FEATURE_COLUMNS,
+    NUMERIC_FEATURES,
+    TARGET_COLUMN,
+)
 
 
 # ==========================================================
@@ -40,14 +46,9 @@ class DataTransformation:
 
         try:
 
-            # Automatically detect feature types
-            numerical_columns = X_train.select_dtypes(
-                include=["int64", "float64"]
-            ).columns.tolist()
-
-            categorical_columns = X_train.select_dtypes(
-                include=["object", "category", "bool"]
-            ).columns.tolist()
+            # Use exactly the features the Flask form sends (see src/features.py)
+            numerical_columns = list(NUMERIC_FEATURES)
+            categorical_columns = list(CATEGORICAL_FEATURES)
 
             logging.info(f"Numerical Columns ({len(numerical_columns)}): {numerical_columns}")
             logging.info(f"Categorical Columns ({len(categorical_columns)}): {categorical_columns}")
@@ -99,20 +100,25 @@ class DataTransformation:
 
             logging.info("Train and Test datasets loaded successfully")
 
-            target_column = "SalePrice"
+            target_column = TARGET_COLUMN
 
             if target_column not in train_df.columns:
                 raise ValueError(f"{target_column} column not found.")
 
-            # Split features and target
-            X_train = train_df.drop(columns=[target_column])
+            # Split features and target. Only the 14 form features are used,
+            # so ID columns (Order, PID) and unused columns never reach the model.
+            missing = [c for c in FEATURE_COLUMNS if c not in train_df.columns]
+            if missing:
+                raise ValueError(f"Missing feature columns in train data: {missing}")
+
+            X_train = train_df[FEATURE_COLUMNS]
             y_train = train_df[target_column]
 
             if target_column in test_df.columns:
-                X_test = test_df.drop(columns=[target_column])
+                X_test = test_df[FEATURE_COLUMNS]
                 y_test = test_df[target_column]
             else:
-                X_test = test_df
+                X_test = test_df[FEATURE_COLUMNS]
                 y_test = None
 
             # Create preprocessor
